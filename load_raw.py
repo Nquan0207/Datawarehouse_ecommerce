@@ -28,6 +28,17 @@ TABLE_SPECS = [
 ]
 
 RAW_TABLES_FQ = [f"raw.{table}" for table, _ in TABLE_SPECS]
+FK_DROPS = [
+    ("raw.olist_orders_dataset", "fk_orders_customer"),
+    ("raw.olist_order_items_dataset", "fk_order_items_order"),
+    ("raw.olist_order_items_dataset", "fk_order_items_product"),
+    ("raw.olist_order_items_dataset", "fk_order_items_seller"),
+    ("raw.olist_order_payments_dataset", "fk_order_payments_order"),
+    ("raw.olist_order_reviews_dataset", "fk_order_reviews_order"),
+    ("raw.olist_products_dataset", "fk_products_category_translation"),
+    ("raw.olist_customers_dataset", "fk_customers_zip_prefix"),
+    ("raw.olist_sellers_dataset", "fk_sellers_zip_prefix"),
+]
 
 CSV_CANDIDATES = {
     "olist_geolocation_dataset": [
@@ -176,6 +187,13 @@ def main() -> int:
                 cur.execute("SET datestyle TO 'ISO, DMY'")
                 cur.execute("SET LOCAL synchronous_commit TO OFF")
                 cur.execute(init_sql)
+
+                print("Dropping existing foreign keys before reload...")
+                for table_name, constraint_name in FK_DROPS:
+                    cur.execute(
+                        f"ALTER TABLE {table_name} DROP CONSTRAINT IF EXISTS {constraint_name}"
+                    )
+
                 cur.execute(f"TRUNCATE TABLE {', '.join(RAW_TABLES_FQ)} CASCADE")
 
                 for table_name, expected_cols in TABLE_SPECS:
