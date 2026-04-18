@@ -118,6 +118,17 @@ def build_customer_side(
         df["product_category_name_english"]
     )
 
+    # 1. Ước lượng chi phí (Giả sử Cost = 60% Price)
+    df["estimated_cost"] = df["price"] * 0.60
+    
+    # 2. Tính Profit Proxy cho từng item
+    df["profit_proxy"] = df["price"] - df["estimated_cost"] - df["freight_value"]
+    
+    # 3. Chuẩn bị số liệu cho Weighted Review (Trọng số = price)
+    df["review_weight"] = df["price"].where(df["order_review_score"].notna(), 0)
+    df["weighted_review_score"] = df["order_review_score"] * df["review_weight"]
+
+    # TRẢ VỀ THÊM CÁC CỘT VỪA TẠO
     return df[
         [
             "city_source",
@@ -129,6 +140,9 @@ def build_customer_side(
             "price",
             "freight_value",
             "order_review_score",
+            "profit_proxy",             # Cột mới
+            "review_weight",            # Cột mới
+            "weighted_review_score",    # Cột mới
         ]
     ].copy()
 
@@ -173,6 +187,17 @@ def build_seller_side(
         df["product_category_name_english"]
     )
 
+    # 1. Ước lượng chi phí (Giả sử Cost = 60% Price)
+    df["estimated_cost"] = df["price"] * 0.60
+    
+    # 2. Tính Profit Proxy cho từng item
+    df["profit_proxy"] = df["price"] - df["estimated_cost"] - df["freight_value"]
+    
+    # 3. Chuẩn bị số liệu cho Weighted Review (Trọng số = price)
+    df["review_weight"] = df["price"].where(df["order_review_score"].notna(), 0)
+    df["weighted_review_score"] = df["order_review_score"] * df["review_weight"]
+
+    # TRẢ VỀ THÊM CÁC CỘT VỪA TẠO
     return df[
         [
             "city_source",
@@ -184,6 +209,9 @@ def build_seller_side(
             "price",
             "freight_value",
             "order_review_score",
+            "profit_proxy",             # Cột mới
+            "review_weight",            # Cột mới
+            "weighted_review_score",    # Cột mới
         ]
     ].copy()
 
@@ -197,39 +225,40 @@ def build_metrics(unioned: pd.DataFrame) -> pd.DataFrame:
         "product_id",
     ]
 
-    print("Building sales metrics...")
-    sales_agg = (
-        unioned.groupby(dims, as_index=False)
-        .agg(
-            avg_price=("price", "mean"),
-            avg_freight_value=("freight_value", "mean"),
-            sold_quantity=("product_id", "size"),
-        )
+    print("Building sales & review metrics...")
+    # Tính tổng trực tiếp mọi thứ trong 1 lệnh
+    metrics = unioned.groupby(dims, as_index=False).agg(
+        sold_quantity=("product_id", "size"),
+        total_revenue=("price", "sum"),
+        total_profit=("profit_proxy", "sum"),
+        review_count=("order_review_score", "count"),
+        sum_weighted_score=("weighted_review_score", "sum"),
+        sum_review_weight=("review_weight", "sum")
     )
 
-    sales_agg["total_revenue"] = (
-        sales_agg["avg_price"] + sales_agg["avg_freight_value"]
-    )
+    # Tính Weighted Average Review Score
+    metrics["avg_review_score"] = (metrics["sum_weighted_score"] / metrics["sum_review_weight"]).fillna(0).round(2)
+    metrics["avg_review_score"] = metrics["avg_review_score"].replace(0, pd.NA)
 
-    print("Building review metrics with distinct order logic...")
-    product_order_reviews = (
-        unioned.loc[unioned["order_review_score"].notna(), dims + ["order_id", "order_review_score"]]
-        .drop_duplicates(subset=dims + ["order_id"])
-    )
+    print("Ranking products to find mainstream...")
+    # Xếp hạng trong nội bộ từng thành phố
+    metrics["rank_qty"] = metrics.groupby("city_name")["sold_quantity"].rank(method="min", ascending=False)
+    metrics["rank_revenue"] = metrics.groupby("city_name")["total_revenue"].rank(method="min", ascending=False)
+    metrics["rank_profit"] = metrics.groupby("city_name")["total_profit"].rank(method="min", ascending=False)
 
-    review_agg = (
-        product_order_reviews.groupby(dims, as_index=False)
-        .agg(avg_review_score=("order_review_score", "mean"))
-    )
+    # Điều kiện sản phẩm chủ đạo: 
+    # Top 5 số lượng VÀ (Top 10 doanh thu HOẶC Top 10 lợi nhuận) VÀ (điểm >= 3.8 với ít nhất 10 lượt đánh giá)
+    cond_qty = metrics["rank_qty"] <= 5
+    cond_financial = (metrics["rank_revenue"] <= 10) | (metrics["rank_profit"] <= 10)
+    cond_quality = (metrics["avg_review_score"] >= 3.8) & (metrics["review_count"] >= 10)
 
-    metrics = sales_agg.merge(review_agg, on=dims, how="left")
-
-    numeric_cols = [
-        "avg_price",
-        "avg_freight_value",
-        "total_revenue",
-        "avg_review_score",
-    ]
+    # Tạo cột đánh dấu True/False
+    metrics["is_mainstream"] = cond_qty & cond_financial & cond_quality
+    
+    # Dọn dẹp cột rác và format lại
+    metrics = metrics.drop(columns=["sum_weighted_score", "sum_review_weight", "rank_qty", "rank_revenue", "rank_profit"])
+    
+    numeric_cols = ["total_revenue", "total_profit"]
     for col in numeric_cols:
         if col in metrics.columns:
             metrics[col] = metrics[col].round(4)

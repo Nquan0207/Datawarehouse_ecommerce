@@ -37,6 +37,7 @@ def get_category_metrics(
     city_name: Optional[str] = None,
     sort_by: str = "total_revenue",
     ascending: bool = False,
+    is_mainstream_only: bool = False,  # Thêm biến lọc Sản phẩm chủ đạo
 ) -> pd.DataFrame:
     allowed_sort = {
         "total_revenue": "total_revenue",
@@ -49,35 +50,28 @@ def get_category_metrics(
 
     where_clauses = ["city_source = 'customer'"]
     params: dict[str, object] = {}
+    
     if city_name and city_name != "All":
         where_clauses.append("city_name = :city_name")
         params["city_name"] = city_name
+        
+    # Kích hoạt bộ lọc Mainstream
+    if is_mainstream_only:
+        where_clauses.append("is_mainstream = true")
 
+    # SQL mới ngắn và chuẩn hơn rất nhiều
     query = text(
         f"""
         SELECT
             product_category_name,
             product_category_name_english,
-            COUNT(*) AS product_count,
+            COUNT(DISTINCT product_id) AS product_count,
             SUM(sold_quantity)::BIGINT AS sold_quantity,
+            SUM(total_revenue) AS total_revenue,
+            SUM(total_profit) AS total_profit,
             CASE
-                WHEN SUM(sold_quantity) = 0 THEN NULL
-                ELSE SUM(avg_price * sold_quantity) / SUM(sold_quantity)
-            END AS avg_price,
-            CASE
-                WHEN SUM(sold_quantity) = 0 THEN NULL
-                ELSE SUM(avg_freight_value * sold_quantity) / SUM(sold_quantity)
-            END AS avg_freight_value,
-            CASE
-                WHEN SUM(sold_quantity) = 0 THEN NULL
-                ELSE (SUM(avg_price * sold_quantity) / SUM(sold_quantity))
-                   + (SUM(avg_freight_value * sold_quantity) / SUM(sold_quantity))
-            END AS total_revenue,
-            CASE
-                WHEN SUM(CASE WHEN avg_review_score IS NOT NULL THEN sold_quantity ELSE 0 END) = 0
-                THEN NULL
-                ELSE SUM(avg_review_score * sold_quantity)
-                   / SUM(CASE WHEN avg_review_score IS NOT NULL THEN sold_quantity ELSE 0 END)
+                WHEN SUM(review_count) = 0 THEN NULL
+                ELSE SUM(avg_review_score * review_count) / SUM(review_count)
             END AS avg_review_score,
             MAX(refreshed_at) AS refreshed_at
         FROM analytics.city_product_metrics
@@ -156,13 +150,12 @@ def get_customer_policy_metrics(
     ascending: bool = False,
 ) -> pd.DataFrame:
     allowed_sort = {
-        "total_order_value": "total_order_value",
-        "total_orders": "total_orders",
-        "total_delivery_time_hours": "total_delivery_time_hours",
-        "delivered_orders_count": "delivered_orders_count",
-        "customer_unique_id": "customer_unique_id",
+        "order_total": "order_total",
+        "delivery_delay_days": "delivery_delay_days",
+        "review_score": "review_score",
+        "suggested_voucher_value": "suggested_voucher_value",
     }
-    sort_column = allowed_sort.get(sort_by, "total_order_value")
+    sort_column = allowed_sort.get(sort_by, "order_total")
     direction = "ASC" if ascending else "DESC"
 
     where = ["1=1"]
@@ -177,21 +170,22 @@ def get_customer_policy_metrics(
     query = text(
         f"""
         SELECT
-            customer_unique_id,
+            order_id,
             customer_city,
             customer_state,
-            total_orders,
-            total_order_value,
-            total_delivery_time_hours,
-            delivered_orders_count,
+            order_total,
+            delivery_delay_days,
+            review_score,
+            is_first_order,
+            policy_action,
+            suggested_voucher_value,
             refreshed_at
         FROM analytics.customer_policy_metrics
         WHERE {' AND '.join(where)}
-        ORDER BY {sort_column} {direction} NULLS LAST, customer_unique_id ASC
+        ORDER BY {sort_column} {direction} NULLS LAST, order_id ASC
         """
     )
     return pd.read_sql(query, get_engine(), params=params)
-
 
 def get_free_ship_state_options() -> list[str]:
     query = text(
@@ -243,9 +237,9 @@ def get_free_ship_metrics(
 ) -> pd.DataFrame:
     allowed_sort = {
         "total_revenue": "total_revenue",
+        "contribution_margin": "contribution_margin",
         "total_orders": "total_orders",
-        "total_customers": "total_customers",
-        "customer_city": "customer_city",
+        "freight_share": "freight_share",
     }
     sort_column = allowed_sort.get(sort_by, "total_revenue")
     direction = "ASC" if ascending else "DESC"
@@ -264,13 +258,16 @@ def get_free_ship_metrics(
         SELECT
             customer_city,
             customer_state,
-            total_customers,
             total_orders,
             total_revenue,
-            refreshed_at
+            total_freight,
+            contribution_margin,
+            margin_ratio,
+            freight_share,
+            shipping_policy
         FROM analytics.free_ship_city_metrics
         WHERE {' AND '.join(where)}
-        ORDER BY {sort_column} {direction} NULLS LAST, customer_city ASC, customer_state ASC
+        ORDER BY {sort_column} {direction} NULLS LAST, customer_city ASC
         """
     )
     return pd.read_sql(query, get_engine(), params=params)
@@ -354,11 +351,17 @@ with st.sidebar:
 if st.session_state.active_page == "Mainstream Products":
     st.markdown('<div class="main-title">Mainstream Products</div>', unsafe_allow_html=True)
 
+    # Thêm 1 cột để đặt nút Toggle
+    # Đổi tên toggle_col thành dấu _ để bỏ trống khoảng đó
     sort_col, city_col, _ = st.columns([1, 1, 2])
+    
     if "mainstream_city" not in st.session_state:
         st.session_state.mainstream_city = "All"
     if "sort_label" not in st.session_state:
         st.session_state.sort_label = "Total Revenue"
+    # Tạm ẩn khởi tạo state
+    # if "is_mainstream_only" not in st.session_state:
+    #     st.session_state.is_mainstream_only = False
 
     sort_mapping = {
         "Total Revenue": "total_revenue",
@@ -366,6 +369,7 @@ if st.session_state.active_page == "Mainstream Products":
         "Average Review Score": "avg_review_score",
         "Category": "category",
     }
+    
     with sort_col:
         st.selectbox("Sorting", list(sort_mapping.keys()), key="sort_label")
     with city_col:
@@ -373,11 +377,18 @@ if st.session_state.active_page == "Mainstream Products":
         if st.session_state.mainstream_city not in mainstream_cities:
             st.session_state.mainstream_city = "All"
         st.selectbox("City", mainstream_cities, key="mainstream_city")
+        
+    # --- TẠM ẨN KHỐI GIAO DIỆN NÚT TOGGLE ---
+    # with toggle_col:
+    #     st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+    #     st.toggle("🔥 Chỉ hiện Sản phẩm chủ đạo", key="is_mainstream_only")
 
+    # Gọi hàm và ÉP CỨNG is_mainstream_only = False để luôn hiện tất cả sản phẩm
     products_df = get_category_metrics(
         city_name=st.session_state.mainstream_city,
         sort_by=sort_mapping[st.session_state.sort_label],
         ascending=False,
+        is_mainstream_only=False, # <--- Quan trọng: Chốt cứng tham số này bằng False
     )
 
     st.markdown(
@@ -414,6 +425,7 @@ if st.session_state.active_page == "Mainstream Products":
                         </div>
                         <div style="flex:1; padding-top: 0.7rem;">
                             <div class="metric-line"><b>Total Revenue:</b> {format_money(row["total_revenue"])}</div>
+                            <div class="metric-line" style="color: #0b8a00;"><b>Total Profit:</b> {format_money(row["total_profit"])}</div>
                             <div class="metric-line"><b>Sold Quantity:</b> {format_int(row["sold_quantity"])}</div>
                             <div class="metric-line"><b>Average Review Score:</b> {format_score(row["avg_review_score"])}</div>
                         </div>
@@ -442,12 +454,13 @@ elif st.session_state.active_page == "Customer Policy":
         if st.session_state.policy_city not in city_options:
             st.session_state.policy_city = "All"
         st.selectbox("Customer City", city_options, key="policy_city")
+        
+    # CẬP NHẬT LẠI LIST SORTING CHO ĐÚNG CỘT MỚI
     policy_sort_map = {
-        "Total Order Value": "total_order_value",
-        "Total Orders": "total_orders",
-        "Total Delivery Time (Hours)": "total_delivery_time_hours",
-        "Delivered Orders Count": "delivered_orders_count",
-        "Customer Unique ID": "customer_unique_id",
+        "Order Total Value": "order_total",
+        "Delivery Delay (Days)": "delivery_delay_days",
+        "Review Score": "review_score",
+        "Voucher Value": "suggested_voucher_value",
     }
     with c3:
         st.selectbox("Sorting", list(policy_sort_map.keys()), key="policy_sort")
@@ -478,18 +491,21 @@ elif st.session_state.active_page == "Customer Policy":
 
     s1, s2, s3 = st.columns(3)
     with s1:
-        st.markdown(f'<div class="summary-badge">Users: {len(policy_df):,}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="summary-badge">Orders Checked: {len(policy_df):,}</div>', unsafe_allow_html=True)
     with s2:
+        total_voucher = policy_df["suggested_voucher_value"].sum()
         st.markdown(
-            f'<div class="summary-badge">Total Order Value: {format_money(policy_df["total_order_value"].sum())}</div>',
+            f'<div class="summary-badge" style="color:#d0122c;">Est. Voucher Cost: {format_money(total_voucher)}</div>',
             unsafe_allow_html=True,
         )
     with s3:
+        delayed_orders = len(policy_df[policy_df["delivery_delay_days"] > 0])
         st.markdown(
-            f'<div class="summary-badge">Total Delivery Time: {format_hours(policy_df["total_delivery_time_hours"].sum())}</div>',
+            f'<div class="summary-badge">Delayed Orders: {format_int(delayed_orders)}</div>',
             unsafe_allow_html=True,
         )
 
+    # Hiển thị bảng
     st.dataframe(policy_df, use_container_width=True, height=560)
 else:
     st.markdown('<div class="main-title">Free Ship Managing</div>', unsafe_allow_html=True)
@@ -506,11 +522,7 @@ else:
         try:
             state_options = ["All"] + get_free_ship_state_options()
         except Exception as exc:
-            st.error(
-                "Cannot read `analytics.free_ship_city_metrics`. "
-                "Run `python3 build_free_ship.py` first.\n\n"
-                f"Details: {exc}"
-            )
+            st.error(f"Cannot read table. Run `python3 build_free_ship.py` first.\n\nDetails: {exc}")
             st.stop()
         if st.session_state.free_ship_state not in state_options:
             st.session_state.free_ship_state = "All"
@@ -524,9 +536,9 @@ else:
 
     free_ship_sort_map = {
         "Total Revenue": "total_revenue",
+        "Contribution Margin": "contribution_margin",
         "Total Orders": "total_orders",
-        "Total Customers": "total_customers",
-        "City": "customer_city",
+        "Freight Share Ratio": "freight_share",
     }
     with f3:
         st.selectbox("Sorting", list(free_ship_sort_map.keys()), key="free_ship_sort")
@@ -538,27 +550,18 @@ else:
         ascending=False,
     )
 
-    st.markdown(
-        f"""
-        <div class="mini-note">
-            Data source: <b>analytics.free_ship_city_metrics</b>.
-            Current filter: <b>{st.session_state.free_ship_state}</b> → <b>{st.session_state.free_ship_city}</b>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
     a1, a2, a3 = st.columns(3)
     with a1:
-        st.markdown(f'<div class="summary-badge">City-State Rows: {len(free_ship_df):,}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="summary-badge">Cities Evaluated: {len(free_ship_df):,}</div>', unsafe_allow_html=True)
     with a2:
+        free_count = len(free_ship_df[free_ship_df["shipping_policy"] == "Free Shipping"])
         st.markdown(
-            f'<div class="summary-badge">Total Customers: {format_int(free_ship_df["total_customers"].sum())}</div>',
+            f'<div class="summary-badge" style="color:#0b8a00;">Cities Granted Free Ship: {format_int(free_count)}</div>',
             unsafe_allow_html=True,
         )
     with a3:
         st.markdown(
-            f'<div class="summary-badge">Total Revenue: {format_money(free_ship_df["total_revenue"].sum())}</div>',
+            f'<div class="summary-badge">Total Net Margin: {format_money(free_ship_df["contribution_margin"].sum())}</div>',
             unsafe_allow_html=True,
         )
 
