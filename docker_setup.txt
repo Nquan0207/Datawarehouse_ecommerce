@@ -1,0 +1,26 @@
+docker compose up -d postgres
+docker compose up seed
+docker compose run --rm seed python3 build_analytic.py
+docker compose run --rm seed python3 build_customer_policy.py
+docker compose run --rm seed python3 build_free_ship.py
+docker compose run --rm -p 8501:8501 seed streamlit run app_streamlit.py
+
+tắt hệ thống
+docker compose stop
+làm mới hệ thống
+docker compose down -v --remove-orphans
+khởi chạy lại
+docker compose stop
+docker compose down -v --remove-orphans
+docker compose up -d postgres
+docker compose up seed
+docker compose run --rm seed python3 build_analytic.py
+docker compose run --rm seed python3 build_customer_policy.py
+docker compose run --rm seed python3 build_free_ship.py
+docker compose run --rm seed python3 build_customer_voucher.py
+docker compose run --rm -p 8501:8501 seed streamlit run app_streamlit.py
+
+docker compose stop
+docker compose up -d postgres
+docker compose up seed
+docker compose run --rm -p 8501:8501 seed streamlit run app_streamlit.py
