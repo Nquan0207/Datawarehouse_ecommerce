@@ -3,7 +3,7 @@ from database import get_customer_policy_state_options, get_customer_policy_city
 from utils import format_money, format_int
 
 def render():
-    st.markdown('<div class="main-title">Customer Policy</div>', unsafe_allow_html=True)
+    st.markdown('<div class="main-title">Voucher Decision on each Order</div>', unsafe_allow_html=True)
     
     if "policy_state" not in st.session_state:
         st.session_state.policy_state = "All"

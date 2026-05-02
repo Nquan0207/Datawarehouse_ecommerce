@@ -83,7 +83,7 @@ def risk_voucher(df):
     st.dataframe(display_df, use_container_width=True, hide_index=True) # hide_index=True để bỏ cột đánh số
 
 def render():
-    st.markdown('<div class="main-title">Customer Voucher Management</div>', unsafe_allow_html=True)
+    st.markdown('<div class="main-title">Voucher Decision on History</div>', unsafe_allow_html=True)
     
     try:
         df = get_data()
