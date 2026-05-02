@@ -16,7 +16,8 @@ st.markdown(get_custom_css(), unsafe_allow_html=True)
 
 # 3. Setup Sidebar
 with st.sidebar:
-    st.markdown('<div class="brand-text">TESLA</div>', unsafe_allow_html=True)
+    st.markdown('<div class="brand-text" style="font-size: 22px; margin-bottom: 0px;">E-commerce</div>', unsafe_allow_html=True)
+    st.markdown('<div class="brand-text" style="font-size: 16px; white-space: nowrap;">Analytics Dashboard</div>', unsafe_allow_html=True)
     
     if "active_page" not in st.session_state:
         st.session_state.active_page = "Mainstream Products"
@@ -24,7 +25,7 @@ with st.sidebar:
     st.radio(
         "Menu",
         # Thêm "Customer Voucher" vào đây
-        ["Mainstream Products", "Customer Policy", "Customer Voucher", "Free Ship Managing"],
+        ["Mainstream Products", "Voucher on Order", "Voucher on History", "Free Ship Managing"],
         key="active_page",
     )
 
@@ -33,10 +34,9 @@ with st.sidebar:
 # 4. Điều hướng Tab
 if st.session_state.active_page == "Mainstream Products":
     mainstream_products.render()
-elif st.session_state.active_page == "Customer Policy":
+elif st.session_state.active_page == "Voucher on Order":
     customer_policy.render()
-elif st.session_state.active_page == "Customer Voucher":
-    # Thêm dòng điều hướng cho tab mới
+elif st.session_state.active_page == "Voucher on History":
     customer_voucher.render()
 elif st.session_state.active_page == "Free Ship Managing":
     free_ship_managing.render()
