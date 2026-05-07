@@ -16,7 +16,7 @@ st.markdown(get_custom_css(), unsafe_allow_html=True)
 
 # 3. Setup Sidebar
 with st.sidebar:
-    st.markdown('<div class="brand-text" style="font-size: 22px; margin-bottom: 0px;">E-commerce</div>', unsafe_allow_html=True)
+    st.markdown('<div class="brand-text" style="font-size: 20px; margin-bottom: 0px; white-space: nowrap;">Olist E-commerce</div>', unsafe_allow_html=True)
     st.markdown('<div class="brand-text" style="font-size: 16px; white-space: nowrap;">Analytics Dashboard</div>', unsafe_allow_html=True)
     
     if "active_page" not in st.session_state:
